@@ -11,7 +11,7 @@
 	"environment": "client",
 	"entrypoints": {
 		"client": [
-			"com.catgirlclaude.selenium.SeleniumClient"
+			"dev.catgirlclaude.selenium.SeleniumClient"
 		]
 	},
 	"depends": {
