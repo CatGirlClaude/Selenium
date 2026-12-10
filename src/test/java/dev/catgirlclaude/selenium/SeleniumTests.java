@@ -62,11 +62,11 @@ public class SeleniumTests {
 		enchants.putInt("efficiency", 10);
 
 		CompoundTag customData = new CompoundTag();
-		customData.putString("id", "PROMISING_SHOVEL");
+		customData.putString("id", "PROMISING_SPADE");
 		customData.putString("uuid", "1234-abcd");
 		customData.put("enchantments", enchants);
 
-		assertEquals("PROMISING_SHOVEL", SkyblockItemUtils.getSkyblockId(customData));
+		assertEquals("PROMISING_SPADE", SkyblockItemUtils.getSkyblockId(customData));
 		assertEquals("1234-abcd", SkyblockItemUtils.getSkyblockUuid(customData));
 		assertEquals(10, SkyblockItemUtils.getCustomDataEfficiency(customData));
 	}

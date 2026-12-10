@@ -15,7 +15,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntMap;
  * Helpers for inspecting Hypixel SkyBlock item metadata stored in modern Minecraft ItemStacks.
  */
 public final class SkyblockItemUtils {
-	public static final String PROMISING_SHOVEL_ID = "PROMISING_SHOVEL";
+	public static final String PROMISING_SPADE_ID = "PROMISING_SPADE";
 
 	private SkyblockItemUtils() {}
 
@@ -42,7 +42,7 @@ public final class SkyblockItemUtils {
 	}
 
 	/**
-	 * Extracts the SkyBlock item ID (e.g. "PROMISING_SHOVEL"), or an empty string if absent.
+	 * Extracts the SkyBlock item ID (e.g. "PROMISING_SPADE"), or an empty string if absent.
 	 */
 	public static String getSkyblockId(ItemStack stack) {
 		return getSkyblockId(getSkyblockData(stack));
@@ -66,14 +66,14 @@ public final class SkyblockItemUtils {
 	}
 
 	/**
-	 * Checks whether the stack is an iron shovel with SkyBlock ID "PROMISING_SHOVEL".
+	 * Checks whether the stack is an iron shovel with SkyBlock ID "PROMISING_SPADE".
 	 */
 	public static boolean isPromisingShovel(ItemStack stack) {
 		if (stack == null || stack.isEmpty() || !stack.is(Items.IRON_SHOVEL)) {
 			return false;
 		}
 		String id = getSkyblockId(stack);
-		return PROMISING_SHOVEL_ID.equalsIgnoreCase(id);
+		return PROMISING_SPADE_ID.equalsIgnoreCase(id);
 	}
 
 	/**
