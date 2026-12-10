@@ -37,7 +37,7 @@ public class ConfigManager {
 
 	public void resetPanelLayouts() {
 		int startX = 14;
-		int startY = 14;
+		int startY = 32;
 		int spacing = 176;
 		int index = 0;
 		for (Category category : Category.values()) {
@@ -89,6 +89,9 @@ public class ConfigManager {
 					if (mObj.has("expanded") && mObj.get("expanded").isJsonPrimitive()) {
 						module.setExpanded(mObj.get("expanded").getAsBoolean());
 					}
+					if (mObj.has("favorite") && mObj.get("favorite").isJsonPrimitive()) {
+						module.setFavorite(mObj.get("favorite").getAsBoolean());
+					}
 					if (mObj.has("settings") && mObj.get("settings").isJsonObject()) {
 						JsonObject settingsObj = mObj.getAsJsonObject("settings");
 						for (Setting<?> setting : module.getSettings()) {
@@ -128,6 +131,7 @@ public class ConfigManager {
 				mObj.addProperty("enabled", module.isEnabled());
 			}
 			mObj.addProperty("expanded", module.isExpanded());
+			mObj.addProperty("favorite", module.isFavorite());
 			JsonObject settingsObj = new JsonObject();
 			for (Setting<?> setting : module.getSettings()) {
 				if (setting instanceof ActionSetting) {

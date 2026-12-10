@@ -117,4 +117,21 @@ public class SeleniumTests {
 		int halfAlpha = dev.catgirlclaude.selenium.gui.GuiRenderUtils.scaleAlpha(0xFF2CC98E, 0.5f);
 		assertEquals(0x802CC98E, halfAlpha);
 	}
+
+	@Test
+	void moduleFavoriteAndSearchMatchingWork() {
+		dev.catgirlclaude.selenium.module.impl.PromisingShovelModule shovel =
+				new dev.catgirlclaude.selenium.module.impl.PromisingShovelModule();
+		assertFalse(shovel.isFavorite());
+		shovel.toggleFavorite();
+		assertTrue(shovel.isFavorite());
+		shovel.setFavorite(false);
+		assertFalse(shovel.isFavorite());
+
+		assertTrue(shovel.matchesSearch(""));
+		assertTrue(shovel.matchesSearch("shovel"));
+		assertTrue(shovel.matchesSearch("fade in"));
+		assertTrue(shovel.matchesSearch("skyblock"));
+		assertFalse(shovel.matchesSearch("nonexistent_module_xyz"));
+	}
 }

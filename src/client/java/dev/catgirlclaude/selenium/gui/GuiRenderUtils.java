@@ -229,6 +229,50 @@ public final class GuiRenderUtils {
 		}
 	}
 
+	/**
+	 * Draws a crisp 7x7 star icon (filled when favorited, hollow outline when unfavorited).
+	 */
+	public static void drawStarIcon(GuiGraphicsExtractor g, int x, int y, boolean filled, int color) {
+		if (filled) {
+			g.fill(x + 3, y, x + 4, y + 7, color);
+			g.fill(x + 2, y + 2, x + 5, y + 5, color);
+			g.fill(x, y + 2, x + 7, y + 3, color);
+			g.fill(x + 1, y + 3, x + 6, y + 4, color);
+			g.fill(x + 1, y + 5, x + 2, y + 7, color);
+			g.fill(x + 5, y + 5, x + 6, y + 7, color);
+		} else {
+			// Subtle hollow star silhouette
+			g.fill(x + 3, y, x + 4, y + 2, color);
+			g.fill(x, y + 2, x + 2, y + 3, color);
+			g.fill(x + 5, y + 2, x + 7, y + 3, color);
+			g.fill(x + 1, y + 3, x + 2, y + 4, color);
+			g.fill(x + 5, y + 3, x + 6, y + 4, color);
+			g.fill(x + 1, y + 5, x + 2, y + 6, color);
+			g.fill(x + 5, y + 5, x + 6, y + 6, color);
+			g.fill(x + 2, y + 4, x + 5, y + 5, scaleAlpha(color, 0.5f));
+		}
+	}
+
+	/**
+	 * Draws a crisp 7x7 magnifying glass icon for the search prompt.
+	 */
+	public static void drawSearchIcon(GuiGraphicsExtractor g, int x, int y, int color) {
+		g.fill(x + 1, y, x + 4, y + 1, color);
+		g.fill(x, y + 1, x + 1, y + 4, color);
+		g.fill(x + 4, y + 1, x + 5, y + 4, color);
+		g.fill(x + 1, y + 4, x + 4, y + 5, color);
+		g.fill(x + 4, y + 4, x + 5, y + 5, color);
+		g.fill(x + 5, y + 5, x + 7, y + 7, color);
+	}
+
+	/**
+	 * Draws a 4-point pixel sparkle centered at (cx, cy).
+	 */
+	public static void drawSparkle(GuiGraphicsExtractor g, int cx, int cy, int color) {
+		g.fill(cx, cy - 1, cx + 1, cy + 2, color);
+		g.fill(cx - 1, cy, cx + 2, cy + 1, color);
+	}
+
 	private static int cornerInset(int radius, int dy) {
 		// Smooth discrete quarter-circle inset for small radii (1..4)
 		double d = radius - 0.5 - dy;

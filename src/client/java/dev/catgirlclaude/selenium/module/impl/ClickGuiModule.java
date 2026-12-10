@@ -17,7 +17,6 @@ public class ClickGuiModule extends Module {
 	private final ModeSetting theme;
 	private final BooleanSetting backgroundBlur;
 	private final BooleanSetting particles;
-	private final BooleanSetting liveTitlePreview;
 
 	public ClickGuiModule() {
 		super(
@@ -49,13 +48,6 @@ public class ClickGuiModule extends Module {
 				"particles",
 				"Jade Motes",
 				"Renders drifting ambient Jade motes in the background.",
-				true
-		));
-
-		this.liveTitlePreview = addSetting(new BooleanSetting(
-				"live_preview",
-				"Title Card",
-				"Shows a live animated title preview card in the corner.",
 				true
 		));
 
@@ -115,9 +107,5 @@ public class ClickGuiModule extends Module {
 
 	public boolean isParticlesEnabled() {
 		return particles.isEnabled();
-	}
-
-	public boolean isLiveTitlePreview() {
-		return liveTitlePreview.isEnabled();
 	}
 }

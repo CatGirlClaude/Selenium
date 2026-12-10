@@ -16,6 +16,7 @@ public abstract class Module {
 
 	private boolean enabled;
 	private boolean expanded;
+	private boolean favorite;
 
 	protected Module(String id, String name, String description, Category category, boolean defaultEnabled, boolean defaultExpanded, boolean toggleable) {
 		this.id = id;
@@ -25,6 +26,7 @@ public abstract class Module {
 		this.enabled = defaultEnabled;
 		this.expanded = defaultExpanded;
 		this.toggleable = toggleable;
+		this.favorite = false;
 	}
 
 	protected <S extends Setting<?>> S addSetting(S setting) {
@@ -84,6 +86,36 @@ public abstract class Module {
 
 	public void toggleExpanded() {
 		this.expanded = !this.expanded;
+	}
+
+	public boolean isFavorite() {
+		return favorite;
+	}
+
+	public void setFavorite(boolean favorite) {
+		this.favorite = favorite;
+	}
+
+	public void toggleFavorite() {
+		this.favorite = !this.favorite;
+	}
+
+	public boolean matchesSearch(String query) {
+		if (query == null || query.isBlank()) {
+			return true;
+		}
+		String q = query.trim().toLowerCase(java.util.Locale.ROOT);
+		if (name.toLowerCase(java.util.Locale.ROOT).contains(q)
+				|| description.toLowerCase(java.util.Locale.ROOT).contains(q)
+				|| category.getDisplayName().toLowerCase(java.util.Locale.ROOT).contains(q)) {
+			return true;
+		}
+		for (Setting<?> setting : settings) {
+			if (setting.getName().toLowerCase(java.util.Locale.ROOT).contains(q)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public List<Setting<?>> getSettings() {

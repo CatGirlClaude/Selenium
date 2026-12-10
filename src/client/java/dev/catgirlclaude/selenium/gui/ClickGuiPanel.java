@@ -13,6 +13,8 @@ import dev.catgirlclaude.selenium.module.setting.Setting;
 import dev.catgirlclaude.selenium.module.setting.StringSetting;
 import dev.catgirlclaude.selenium.util.TextUtils;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,13 +27,14 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /**
- * Animated, rounded, Jade-themed ClickGUI category panel.
+ * Animated, rounded, Jade-themed ClickGUI category panel with search filtering and favorite stars.
  */
 public class ClickGuiPanel {
 	public static final int PANEL_WIDTH = 172;
 	private static final int CORNER_RADIUS = 3;
 	private static final int HEADER_HEIGHT = 18;
 	private static final int MODULE_HEIGHT = 16;
+	private static final int EMPTY_HEIGHT = 16;
 	private static final int BOOLEAN_HEIGHT = 15;
 	private static final int INT_HEIGHT = 22;
 	private static final int STRING_HEIGHT = 27;
@@ -53,13 +56,16 @@ public class ClickGuiPanel {
 	private static final int TEXT_SECONDARY = 0xFF8AA599;
 	private static final int TEXT_MUTED = 0xFF566E63;
 
+	private final String title;
 	private final Category category;
-	private final List<Module> modules;
+	private final boolean favoritesOnly;
+	private final List<Module> allModules;
 	private final PanelState state;
 
 	private final Map<Module, Float> enableAnims = new HashMap<>();
 	private final Map<Module, Float> hoverAnims = new HashMap<>();
 	private final Map<Module, Float> expandAnims = new HashMap<>();
+	private final Map<Module, Float> favoriteAnims = new HashMap<>();
 	private final Map<Setting<?>, Float> settingAnims = new HashMap<>();
 	private final Map<Setting<?>, Float> settingHoverAnims = new HashMap<>();
 	private float collapseAnim;
@@ -80,8 +86,14 @@ public class ClickGuiPanel {
 	private String hoveredDescription = null;
 
 	public ClickGuiPanel(Category category, List<Module> modules, PanelState state) {
+		this(category.getDisplayName(), category, false, modules, state);
+	}
+
+	public ClickGuiPanel(String title, Category category, boolean favoritesOnly, List<Module> modules, PanelState state) {
+		this.title = title;
 		this.category = category;
-		this.modules = modules;
+		this.favoritesOnly = favoritesOnly;
+		this.allModules = modules;
 		this.state = state;
 		this.collapseAnim = state.collapsed ? 0.0f : 1.0f;
 
@@ -89,6 +101,7 @@ public class ClickGuiPanel {
 			enableAnims.put(module, module.isEnabled() ? 1.0f : 0.0f);
 			hoverAnims.put(module, 0.0f);
 			expandAnims.put(module, module.isExpanded() ? 1.0f : 0.0f);
+			favoriteAnims.put(module, module.isFavorite() ? 1.0f : 0.0f);
 			for (Setting<?> setting : module.getSettings()) {
 				if (setting instanceof BooleanSetting b) {
 					settingAnims.put(setting, b.isEnabled() ? 1.0f : 0.0f);
@@ -121,9 +134,25 @@ public class ClickGuiPanel {
 
 	public void clampToScreen(int screenWidth, int screenHeight) {
 		int maxX = Math.max(6, screenWidth - PANEL_WIDTH - 6);
-		int maxY = Math.max(6, screenHeight - HEADER_HEIGHT - 6);
+		int maxY = Math.max(28, screenHeight - HEADER_HEIGHT - 6);
 		state.x = Math.max(6, Math.min(maxX, state.x));
-		state.y = Math.max(6, Math.min(maxY, state.y));
+		state.y = Math.max(28, Math.min(maxY, state.y));
+	}
+
+	private List<Module> getVisibleModules(String searchQuery) {
+		List<Module> list = new ArrayList<>();
+		for (Module module : allModules) {
+			if (favoritesOnly && !module.isFavorite()) {
+				continue;
+			}
+			if (module.matchesSearch(searchQuery)) {
+				list.add(module);
+			}
+		}
+		if (!favoritesOnly) {
+			list.sort(Comparator.comparing(Module::isFavorite).reversed());
+		}
+		return list;
 	}
 
 	public void render(
@@ -132,6 +161,7 @@ public class ClickGuiPanel {
 			int mouseX,
 			int mouseY,
 			ClickGuiModule guiModule,
+			String searchQuery,
 			float dt,
 			double timeSec,
 			float screenAlpha
@@ -145,22 +175,19 @@ public class ClickGuiPanel {
 		int border = guiModule.getBorderColor();
 		int activeRow = guiModule.getActiveRowColor();
 
+		List<Module> visibleModules = getVisibleModules(searchQuery);
 		collapseAnim = GuiRenderUtils.approach(collapseAnim, state.collapsed ? 0.0f : 1.0f, 16.0f, dt);
 
-		int fullBodyHeight = computeAnimatedBodyHeight(dt);
+		int fullBodyHeight = computeAnimatedBodyHeight(visibleModules, dt);
 		int visibleBodyHeight = Math.round(fullBodyHeight * collapseAnim);
 		int totalHeight = HEADER_HEIGHT + visibleBodyHeight;
 
-		// Soft multi-layer ambient shadow
 		GuiRenderUtils.drawShadow(g, x, y, PANEL_WIDTH, totalHeight, CORNER_RADIUS, screenAlpha);
-
-		// Frosted panel backing
 		GuiRenderUtils.fillRoundedRect(
 				g, x, y, PANEL_WIDTH, totalHeight, CORNER_RADIUS,
 				GuiRenderUtils.scaleAlpha(BG_WINDOW, screenAlpha)
 		);
 
-		// Gradient header
 		boolean headerHovered = isInRect(mouseX, mouseY, x, y, PANEL_WIDTH, HEADER_HEIGHT);
 		int hTop = headerHovered ? GuiRenderUtils.lerpColor(BG_HEADER_TOP, accent, 0.14f) : BG_HEADER_TOP;
 		int hBot = headerHovered ? GuiRenderUtils.lerpColor(BG_HEADER_BOT, accent, 0.08f) : BG_HEADER_BOT;
@@ -173,13 +200,13 @@ public class ClickGuiPanel {
 			GuiRenderUtils.fillRoundedRect(g, x, y, PANEL_WIDTH, HEADER_HEIGHT, CORNER_RADIUS, GuiRenderUtils.scaleAlpha(hTop, screenAlpha));
 		}
 
-		// Subtle inner top specular rim
 		g.fill(x + CORNER_RADIUS, y + 1, x + PANEL_WIDTH - CORNER_RADIUS, y + 2, GuiRenderUtils.scaleAlpha(0x1CFFFFFF, screenAlpha));
 
-		// Category icon + title + animated chevron
 		int iconX = x + 6;
 		int iconY = y + 5;
-		if (category == Category.SKYBLOCK) {
+		if (favoritesOnly) {
+			GuiRenderUtils.drawStarIcon(g, iconX, iconY, true, GuiRenderUtils.scaleAlpha(highlight, screenAlpha));
+		} else if (category == Category.SKYBLOCK) {
 			GuiRenderUtils.drawGemIcon(g, iconX, iconY,
 					GuiRenderUtils.scaleAlpha(accent, screenAlpha),
 					GuiRenderUtils.scaleAlpha(highlight, screenAlpha));
@@ -189,126 +216,142 @@ public class ClickGuiPanel {
 					GuiRenderUtils.scaleAlpha(highlight, screenAlpha));
 		}
 
-		g.text(font, category.getDisplayName(), x + 17, y + 4, GuiRenderUtils.scaleAlpha(TEXT_PRIMARY, screenAlpha), true);
+		g.text(font, title, x + 17, y + 4, GuiRenderUtils.scaleAlpha(TEXT_PRIMARY, screenAlpha), true);
 
-		// Collapse pill & chevron
 		int chevColor = GuiRenderUtils.scaleAlpha(headerHovered ? highlight : accent, screenAlpha);
 		GuiRenderUtils.drawChevron(g, x + PANEL_WIDTH - 9, y + HEADER_HEIGHT / 2, collapseAnim, chevColor);
 
-		// Flowing Jade aurora bar below header
 		if (visibleBodyHeight > 0) {
+			int offset = category != null ? category.ordinal() : 2;
 			GuiRenderUtils.drawAuroraBar(
 					g, x + 1, y + HEADER_HEIGHT - 1, PANEL_WIDTH - 2, 1,
 					GuiRenderUtils.scaleAlpha(accent, screenAlpha * 0.85f),
 					GuiRenderUtils.scaleAlpha(highlight, screenAlpha),
-					timeSec + category.ordinal() * 0.45
+					timeSec + offset * 0.45
 			);
 		}
 
-		// Body with smooth collapse scissor clipping
 		if (visibleBodyHeight > 1) {
 			g.enableScissor(x, y + HEADER_HEIGHT, x + PANEL_WIDTH, y + HEADER_HEIGHT + visibleBodyHeight);
 			int curY = y + HEADER_HEIGHT;
 
-			for (Module module : modules) {
-				boolean modHovered = isInRect(mouseX, mouseY, x, curY, PANEL_WIDTH, MODULE_HEIGHT);
-				if (modHovered && visibleBodyHeight > 4) {
-					hoveredDescription = module.getDescription();
-				}
+			if (visibleModules.isEmpty()) {
+				String emptyMsg = favoritesOnly ? "No favorites yet (click star)" : "No matching modules";
+				g.fill(x + 1, curY, x + PANEL_WIDTH - 1, curY + EMPTY_HEIGHT, GuiRenderUtils.scaleAlpha(BG_ROW, screenAlpha));
+				g.centeredText(font, emptyMsg, x + PANEL_WIDTH / 2, curY + 4, GuiRenderUtils.scaleAlpha(TEXT_MUTED, screenAlpha));
+			} else {
+				for (Module module : visibleModules) {
+					boolean modHovered = isInRect(mouseX, mouseY, x, curY, PANEL_WIDTH, MODULE_HEIGHT);
+					int starX = getStarX(module, x);
+					int starY = curY + 4;
+					boolean starHovered = isInRect(mouseX, mouseY, starX - 2, curY, 11, MODULE_HEIGHT);
 
-				float eAnim = GuiRenderUtils.approach(enableAnims.getOrDefault(module, 0f), module.isEnabled() ? 1.0f : 0.0f, 15.0f, dt);
-				float hAnim = GuiRenderUtils.approach(hoverAnims.getOrDefault(module, 0f), modHovered ? 1.0f : 0.0f, 16.0f, dt);
-				enableAnims.put(module, eAnim);
-				hoverAnims.put(module, hAnim);
+					if (starHovered && visibleBodyHeight > 4) {
+						hoveredDescription = module.isFavorite() ? "Remove from Favorites" : "Add to Favorites";
+					} else if (modHovered && visibleBodyHeight > 4) {
+						hoveredDescription = module.getDescription();
+					}
 
-				// Base row & hover blend
-				int baseRow = GuiRenderUtils.lerpColor(BG_ROW, BG_ROW_HOVER, hAnim);
-				g.fill(x + 1, curY, x + PANEL_WIDTH - 1, curY + MODULE_HEIGHT, GuiRenderUtils.scaleAlpha(baseRow, screenAlpha));
+					float eAnim = GuiRenderUtils.approach(enableAnims.getOrDefault(module, 0f), module.isEnabled() ? 1.0f : 0.0f, 15.0f, dt);
+					float hAnim = GuiRenderUtils.approach(hoverAnims.getOrDefault(module, 0f), modHovered ? 1.0f : 0.0f, 16.0f, dt);
+					float favAnim = GuiRenderUtils.approach(favoriteAnims.getOrDefault(module, 0f), module.isFavorite() ? 1.0f : 0.0f, 16.0f, dt);
+					enableAnims.put(module, eAnim);
+					hoverAnims.put(module, hAnim);
+					favoriteAnims.put(module, favAnim);
 
-				// Meteor-style sweeping Jade gradient fill on active module
-				if (eAnim > 0.01f) {
-					int sweepW = Math.max(1, Math.round((PANEL_WIDTH - 2) * GuiRenderUtils.easeOutCubic(eAnim)));
-					int leftCol = GuiRenderUtils.scaleAlpha(GuiRenderUtils.withAlpha(accent, 0x3D), screenAlpha * eAnim);
-					int rightCol = GuiRenderUtils.scaleAlpha(activeRow, screenAlpha * eAnim * 0.7f);
-					GuiRenderUtils.fillHorizontalGradient(g, x + 1, curY, sweepW, MODULE_HEIGHT, leftCol, rightCol);
+					int baseRow = GuiRenderUtils.lerpColor(BG_ROW, BG_ROW_HOVER, hAnim);
+					g.fill(x + 1, curY, x + PANEL_WIDTH - 1, curY + MODULE_HEIGHT, GuiRenderUtils.scaleAlpha(baseRow, screenAlpha));
 
-					// Expanding left Jade accent bar from vertical center
-					int barHalf = Math.max(1, Math.round((MODULE_HEIGHT / 2.0f) * eAnim));
-					int barCy = curY + MODULE_HEIGHT / 2;
-					g.fill(x + 1, barCy - barHalf, x + 3, barCy + barHalf, GuiRenderUtils.scaleAlpha(highlight, screenAlpha * eAnim));
-				}
+					if (eAnim > 0.01f) {
+						int sweepW = Math.max(1, Math.round((PANEL_WIDTH - 2) * GuiRenderUtils.easeOutCubic(eAnim)));
+						int leftCol = GuiRenderUtils.scaleAlpha(GuiRenderUtils.withAlpha(accent, 0x3D), screenAlpha * eAnim);
+						int rightCol = GuiRenderUtils.scaleAlpha(activeRow, screenAlpha * eAnim * 0.7f);
+						GuiRenderUtils.fillHorizontalGradient(g, x + 1, curY, sweepW, MODULE_HEIGHT, leftCol, rightCol);
 
-				// Status indicator dot + module name
-				int textCol = GuiRenderUtils.lerpColor(TEXT_SECONDARY, TEXT_PRIMARY, Math.max(eAnim, hAnim * 0.65f));
-				int dotCol = GuiRenderUtils.lerpColor(0xFF2B3D35, highlight, eAnim);
-				int dotY = curY + MODULE_HEIGHT / 2 - 1;
-				g.fill(x + 6, dotY, x + 8, dotY + 2, GuiRenderUtils.scaleAlpha(dotCol, screenAlpha));
-				if (eAnim > 0.25f) {
-					g.fill(x + 5, dotY - 1, x + 9, dotY + 3, GuiRenderUtils.scaleAlpha(accent, screenAlpha * eAnim * 0.35f));
-				}
+						int barHalf = Math.max(1, Math.round((MODULE_HEIGHT / 2.0f) * eAnim));
+						int barCy = curY + MODULE_HEIGHT / 2;
+						g.fill(x + 1, barCy - barHalf, x + 3, barCy + barHalf, GuiRenderUtils.scaleAlpha(highlight, screenAlpha * eAnim));
+					}
 
-				g.text(font, module.getName(), x + 12, curY + 4, GuiRenderUtils.scaleAlpha(textCol, screenAlpha), eAnim > 0.5f);
+					int textCol = GuiRenderUtils.lerpColor(TEXT_SECONDARY, TEXT_PRIMARY, Math.max(eAnim, hAnim * 0.65f));
+					int dotCol = GuiRenderUtils.lerpColor(0xFF2B3D35, highlight, eAnim);
+					int dotY = curY + MODULE_HEIGHT / 2 - 1;
+					g.fill(x + 6, dotY, x + 8, dotY + 2, GuiRenderUtils.scaleAlpha(dotCol, screenAlpha));
+					if (eAnim > 0.25f) {
+						g.fill(x + 5, dotY - 1, x + 9, dotY + 3, GuiRenderUtils.scaleAlpha(accent, screenAlpha * eAnim * 0.35f));
+					}
 
-				if (!module.getSettings().isEmpty()) {
+					g.text(font, module.getName(), x + 12, curY + 4, GuiRenderUtils.scaleAlpha(textCol, screenAlpha), eAnim > 0.5f);
+
+					// Favorite star button
+					if (favAnim > 0.1f) {
+						GuiRenderUtils.fillRoundedRect(g, starX - 1, starY - 1, 9, 9, 2,
+								GuiRenderUtils.scaleAlpha(accent, screenAlpha * favAnim * 0.22f));
+					}
+					int starCol = GuiRenderUtils.lerpColor(
+							starHovered ? highlight : 0xFF3E554B,
+							highlight,
+							favAnim
+					);
+					GuiRenderUtils.drawStarIcon(g, starX, starY, module.isFavorite() || favAnim > 0.5f,
+							GuiRenderUtils.scaleAlpha(starCol, screenAlpha));
+
+					if (!module.getSettings().isEmpty()) {
+						float expAnim = expandAnims.getOrDefault(module, 0f);
+						int arrowCol = GuiRenderUtils.lerpColor(TEXT_MUTED, highlight, Math.max(expAnim * 0.8f, hAnim));
+						GuiRenderUtils.drawChevron(g, x + PANEL_WIDTH - 9, curY + MODULE_HEIGHT / 2, expAnim,
+								GuiRenderUtils.scaleAlpha(arrowCol, screenAlpha));
+					}
+
+					g.fill(x + 2, curY + MODULE_HEIGHT - 1, x + PANEL_WIDTH - 2, curY + MODULE_HEIGHT,
+							GuiRenderUtils.scaleAlpha(0x1C2CC98E, screenAlpha));
+					curY += MODULE_HEIGHT;
+
 					float expAnim = expandAnims.getOrDefault(module, 0f);
-					int arrowCol = GuiRenderUtils.lerpColor(TEXT_MUTED, highlight, Math.max(expAnim * 0.8f, hAnim));
-					GuiRenderUtils.drawChevron(g, x + PANEL_WIDTH - 9, curY + MODULE_HEIGHT / 2, expAnim,
-							GuiRenderUtils.scaleAlpha(arrowCol, screenAlpha));
-				}
+					if (expAnim > 0.01f && !module.getSettings().isEmpty()) {
+						int fullDrawerH = computeFullDrawerHeight(module);
+						int visibleDrawerH = Math.round(fullDrawerH * expAnim);
+						if (visibleDrawerH > 0) {
+							g.enableScissor(x + 1, curY, x + PANEL_WIDTH - 1, curY + visibleDrawerH);
+							int drawerStartY = curY;
 
-				g.fill(x + 2, curY + MODULE_HEIGHT - 1, x + PANEL_WIDTH - 2, curY + MODULE_HEIGHT,
-						GuiRenderUtils.scaleAlpha(0x1C2CC98E, screenAlpha));
-				curY += MODULE_HEIGHT;
+							g.fill(x + 1, curY, x + PANEL_WIDTH - 1, curY + fullDrawerH, GuiRenderUtils.scaleAlpha(BG_DRAWER, screenAlpha));
+							g.fillGradient(x + 1, curY, x + PANEL_WIDTH - 1, curY + 4,
+									GuiRenderUtils.scaleAlpha(0x40000000, screenAlpha), 0x00000000);
 
-				// Animated settings drawer
-				float expAnim = expandAnims.getOrDefault(module, 0f);
-				if (expAnim > 0.01f && !module.getSettings().isEmpty()) {
-					int fullDrawerH = computeFullDrawerHeight(module);
-					int visibleDrawerH = Math.round(fullDrawerH * expAnim);
-					if (visibleDrawerH > 0) {
-						g.enableScissor(x + 1, curY, x + PANEL_WIDTH - 1, curY + visibleDrawerH);
-						int drawerStartY = curY;
+							for (Setting<?> setting : module.getSettings()) {
+								int sh = getSettingHeight(setting);
+								boolean sHovered = isInRect(mouseX, mouseY, x, curY, PANEL_WIDTH, sh) && visibleBodyHeight > 4;
+								if (sHovered) {
+									hoveredDescription = setting.getDescription();
+								}
+								float shAnim = GuiRenderUtils.approach(settingHoverAnims.getOrDefault(setting, 0f), sHovered ? 1.0f : 0.0f, 16.0f, dt);
+								settingHoverAnims.put(setting, shAnim);
 
-						// Recessed drawer background
-						g.fill(x + 1, curY, x + PANEL_WIDTH - 1, curY + fullDrawerH, GuiRenderUtils.scaleAlpha(BG_DRAWER, screenAlpha));
-						// Soft top inner shadow inside drawer
-						g.fillGradient(x + 1, curY, x + PANEL_WIDTH - 1, curY + 4,
-								GuiRenderUtils.scaleAlpha(0x40000000, screenAlpha), 0x00000000);
+								if (shAnim > 0.01f) {
+									g.fill(x + 3, curY, x + PANEL_WIDTH - 2, curY + sh,
+											GuiRenderUtils.scaleAlpha(0x142CC98E, screenAlpha * shAnim));
+								}
 
-						for (Setting<?> setting : module.getSettings()) {
-							int sh = getSettingHeight(setting);
-							boolean sHovered = isInRect(mouseX, mouseY, x, curY, PANEL_WIDTH, sh) && visibleBodyHeight > 4;
-							if (sHovered) {
-								hoveredDescription = setting.getDescription();
-							}
-							float shAnim = GuiRenderUtils.approach(settingHoverAnims.getOrDefault(setting, 0f), sHovered ? 1.0f : 0.0f, 16.0f, dt);
-							settingHoverAnims.put(setting, shAnim);
-
-							if (shAnim > 0.01f) {
-								g.fill(x + 3, curY, x + PANEL_WIDTH - 2, curY + sh,
-										GuiRenderUtils.scaleAlpha(0x142CC98E, screenAlpha * shAnim));
+								renderSetting(g, font, setting, x, curY, sh, shAnim, accent, highlight, border, dt, timeSec, screenAlpha);
+								curY += sh;
 							}
 
-							renderSetting(g, font, setting, x, curY, sh, shAnim, accent, highlight, border, dt, timeSec, screenAlpha);
-							curY += sh;
+							curY += DRAWER_PAD_BOTTOM;
+							g.fill(x + 3, drawerStartY + 1, x + 4, curY - 2,
+									GuiRenderUtils.scaleAlpha(accent, screenAlpha * 0.55f * expAnim));
+							g.fill(x + 2, curY - 1, x + PANEL_WIDTH - 2, curY,
+									GuiRenderUtils.scaleAlpha(0x222CC98E, screenAlpha));
+
+							g.disableScissor();
+							curY = drawerStartY + visibleDrawerH;
 						}
-
-						curY += DRAWER_PAD_BOTTOM;
-						// Jade vertical guide rail
-						g.fill(x + 3, drawerStartY + 1, x + 4, curY - 2,
-								GuiRenderUtils.scaleAlpha(accent, screenAlpha * 0.55f * expAnim));
-						g.fill(x + 2, curY - 1, x + PANEL_WIDTH - 2, curY,
-								GuiRenderUtils.scaleAlpha(0x222CC98E, screenAlpha));
-
-						g.disableScissor();
-						curY = drawerStartY + visibleDrawerH;
 					}
 				}
 			}
 			g.disableScissor();
 		}
 
-		// Crisp outer rounded frame border on top
 		int activeBorder = draggingPanel ? highlight : (headerHovered ? GuiRenderUtils.lerpColor(border, highlight, 0.4f) : border);
 		GuiRenderUtils.drawRoundedOutline(g, x, y, PANEL_WIDTH, totalHeight, CORNER_RADIUS,
 				GuiRenderUtils.scaleAlpha(activeBorder, screenAlpha));
@@ -340,7 +383,6 @@ public class ClickGuiPanel {
 			int labelCol = GuiRenderUtils.lerpColor(TEXT_SECONDARY, TEXT_PRIMARY, Math.max(toggleAnim * 0.85f, hoverAnim * 0.6f));
 			g.text(font, boolSetting.getName(), left, y + 3, GuiRenderUtils.scaleAlpha(labelCol, screenAlpha), false);
 
-			// Smooth gliding rounded pill switch
 			int pillW = 18;
 			int pillH = 9;
 			int pillX = right - pillW;
@@ -467,7 +509,7 @@ public class ClickGuiPanel {
 		}
 	}
 
-	public boolean mouseClicked(MouseButtonEvent event, Font font) {
+	public boolean mouseClicked(MouseButtonEvent event, Font font, String searchQuery) {
 		double mx = event.x();
 		double my = event.y();
 		int button = event.button();
@@ -494,13 +536,20 @@ public class ClickGuiPanel {
 			return false;
 		}
 
+		List<Module> visibleModules = getVisibleModules(searchQuery);
 		int curY = y + HEADER_HEIGHT;
-		for (Module module : modules) {
+		for (Module module : visibleModules) {
 			if (isInRect(mx, my, x, curY, PANEL_WIDTH, MODULE_HEIGHT)) {
 				clearFocus();
+				int starX = getStarX(module, x);
+				boolean clickedStar = button == 0 && isInRect(mx, my, starX - 2, curY, 11, MODULE_HEIGHT);
 				boolean hasSettings = !module.getSettings().isEmpty();
 				boolean clickedArrow = hasSettings && mx >= x + PANEL_WIDTH - 16;
-				if (button == 1 || clickedArrow || (!module.isToggleable() && button == 0)) {
+
+				if (clickedStar || button == 2) {
+					module.toggleFavorite();
+					SeleniumClient.getConfigManager().save();
+				} else if (button == 1 || clickedArrow || (!module.isToggleable() && button == 0)) {
 					if (hasSettings) {
 						module.toggleExpanded();
 						SeleniumClient.getConfigManager().save();
@@ -579,13 +628,14 @@ public class ClickGuiPanel {
 		}
 	}
 
-	public boolean mouseScrolled(double mx, double my, double scrollY, boolean shiftDown) {
+	public boolean mouseScrolled(double mx, double my, double scrollY, boolean shiftDown, String searchQuery) {
 		if (state.collapsed || collapseAnim < 0.5f) {
 			return false;
 		}
+		List<Module> visibleModules = getVisibleModules(searchQuery);
 		int x = state.x;
 		int curY = state.y + HEADER_HEIGHT;
-		for (Module module : modules) {
+		for (Module module : visibleModules) {
 			curY += MODULE_HEIGHT;
 			float expAnim = expandAnims.getOrDefault(module, module.isExpanded() ? 1.0f : 0.0f);
 			if (module.isExpanded() && expAnim > 0.5f && !module.getSettings().isEmpty()) {
@@ -764,9 +814,12 @@ public class ClickGuiPanel {
 		}
 	}
 
-	private int computeAnimatedBodyHeight(float dt) {
+	private int computeAnimatedBodyHeight(List<Module> visibleModules, float dt) {
+		if (visibleModules.isEmpty()) {
+			return EMPTY_HEIGHT + BODY_PAD_BOTTOM;
+		}
 		int h = 0;
-		for (Module module : modules) {
+		for (Module module : visibleModules) {
 			h += MODULE_HEIGHT;
 			if (!module.getSettings().isEmpty()) {
 				float expAnim = GuiRenderUtils.approach(
@@ -799,6 +852,10 @@ public class ClickGuiPanel {
 		if (setting instanceof ModeSetting) return MODE_HEIGHT;
 		if (setting instanceof ActionSetting) return ACTION_HEIGHT;
 		return 15;
+	}
+
+	private static int getStarX(Module module, int panelX) {
+		return module.getSettings().isEmpty() ? panelX + PANEL_WIDTH - 13 : panelX + PANEL_WIDTH - 24;
 	}
 
 	private static String formatIntValue(IntSetting setting) {
