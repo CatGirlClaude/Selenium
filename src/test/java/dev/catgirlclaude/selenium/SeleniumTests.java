@@ -101,4 +101,20 @@ public class SeleniumTests {
 		theme.cycle(true);
 		assertEquals("C", theme.getValue());
 	}
+
+	@Test
+	void guiRenderUtilsInterpolatesColorsAndEasings() {
+		assertEquals(0.0f, dev.catgirlclaude.selenium.gui.GuiRenderUtils.easeOutCubic(0.0f), 1e-5f);
+		assertEquals(1.0f, dev.catgirlclaude.selenium.gui.GuiRenderUtils.easeOutCubic(1.0f), 1e-5f);
+		assertTrue(dev.catgirlclaude.selenium.gui.GuiRenderUtils.easeOutCubic(0.5f) > 0.5f);
+
+		int black = 0xFF000000;
+		int white = 0xFFFFFFFF;
+		int mid = dev.catgirlclaude.selenium.gui.GuiRenderUtils.lerpColor(black, white, 0.5f);
+		assertEquals(0xFF, (mid >>> 24) & 0xFF);
+		assertEquals(128, (mid >>> 16) & 0xFF);
+
+		int halfAlpha = dev.catgirlclaude.selenium.gui.GuiRenderUtils.scaleAlpha(0xFF2CC98E, 0.5f);
+		assertEquals(0x802CC98E, halfAlpha);
+	}
 }

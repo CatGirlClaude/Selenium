@@ -13,7 +13,9 @@ import dev.catgirlclaude.selenium.module.setting.Setting;
 import dev.catgirlclaude.selenium.module.setting.StringSetting;
 import dev.catgirlclaude.selenium.util.TextUtils;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -23,35 +25,44 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /**
- * Compact draggable category panel inspired by Meteor Client & Autism-Client using a Jade palette.
+ * Animated, rounded, Jade-themed ClickGUI category panel.
  */
 public class ClickGuiPanel {
-	public static final int PANEL_WIDTH = 168;
-	private static final int HEADER_HEIGHT = 16;
-	private static final int MODULE_HEIGHT = 15;
-	private static final int BOOLEAN_HEIGHT = 14;
-	private static final int INT_HEIGHT = 21;
-	private static final int STRING_HEIGHT = 26;
-	private static final int MODE_HEIGHT = 14;
-	private static final int ACTION_HEIGHT = 16;
-	private static final int DRAWER_PAD_BOTTOM = 2;
+	public static final int PANEL_WIDTH = 172;
+	private static final int CORNER_RADIUS = 3;
+	private static final int HEADER_HEIGHT = 18;
+	private static final int MODULE_HEIGHT = 16;
+	private static final int BOOLEAN_HEIGHT = 15;
+	private static final int INT_HEIGHT = 22;
+	private static final int STRING_HEIGHT = 27;
+	private static final int MODE_HEIGHT = 15;
+	private static final int ACTION_HEIGHT = 17;
+	private static final int DRAWER_PAD_BOTTOM = 3;
+	private static final int BODY_PAD_BOTTOM = 2;
 
-	private static final int BG_WINDOW = 0xE80B0F0D;
-	private static final int BG_HEADER = 0xF5101815;
-	private static final int BG_HEADER_HOVER = 0xFF16221D;
-	private static final int BG_ROW = 0xD00D1310;
-	private static final int BG_ROW_HOVER = 0xEE141E1A;
-	private static final int BG_DRAWER = 0xF2080C0A;
-	private static final int BG_FIELD = 0xFF060908;
-	private static final int HAIRLINE = 0x22FFFFFF;
+	private static final int BG_WINDOW = 0xE6080D0B;
+	private static final int BG_HEADER_TOP = 0xF5142820;
+	private static final int BG_HEADER_BOT = 0xF50B1410;
+	private static final int BG_ROW = 0xAA0C1310;
+	private static final int BG_ROW_HOVER = 0xDD15231D;
+	private static final int BG_DRAWER = 0xEE070B09;
+	private static final int BG_FIELD = 0xFF050807;
+	private static final int BG_FIELD_FOCUSED = 0xFF09120E;
 
 	private static final int TEXT_PRIMARY = 0xFFECFDF5;
-	private static final int TEXT_SECONDARY = 0xFF91ABA0;
-	private static final int TEXT_MUTED = 0xFF60786D;
+	private static final int TEXT_SECONDARY = 0xFF8AA599;
+	private static final int TEXT_MUTED = 0xFF566E63;
 
 	private final Category category;
 	private final List<Module> modules;
 	private final PanelState state;
+
+	private final Map<Module, Float> enableAnims = new HashMap<>();
+	private final Map<Module, Float> hoverAnims = new HashMap<>();
+	private final Map<Module, Float> expandAnims = new HashMap<>();
+	private final Map<Setting<?>, Float> settingAnims = new HashMap<>();
+	private final Map<Setting<?>, Float> settingHoverAnims = new HashMap<>();
+	private float collapseAnim;
 
 	private boolean draggingPanel = false;
 	private int dragOffsetX = 0;
@@ -72,6 +83,23 @@ public class ClickGuiPanel {
 		this.category = category;
 		this.modules = modules;
 		this.state = state;
+		this.collapseAnim = state.collapsed ? 0.0f : 1.0f;
+
+		for (Module module : modules) {
+			enableAnims.put(module, module.isEnabled() ? 1.0f : 0.0f);
+			hoverAnims.put(module, 0.0f);
+			expandAnims.put(module, module.isExpanded() ? 1.0f : 0.0f);
+			for (Setting<?> setting : module.getSettings()) {
+				if (setting instanceof BooleanSetting b) {
+					settingAnims.put(setting, b.isEnabled() ? 1.0f : 0.0f);
+				} else if (setting instanceof IntSetting i) {
+					settingAnims.put(setting, (float) i.getNormalized());
+				} else {
+					settingAnims.put(setting, 0.0f);
+				}
+				settingHoverAnims.put(setting, 0.0f);
+			}
+		}
 	}
 
 	public Category getCategory() {
@@ -92,88 +120,198 @@ public class ClickGuiPanel {
 	}
 
 	public void clampToScreen(int screenWidth, int screenHeight) {
-		int maxX = Math.max(4, screenWidth - PANEL_WIDTH - 4);
-		int maxY = Math.max(4, screenHeight - HEADER_HEIGHT - 4);
-		state.x = Math.max(4, Math.min(maxX, state.x));
-		state.y = Math.max(4, Math.min(maxY, state.y));
+		int maxX = Math.max(6, screenWidth - PANEL_WIDTH - 6);
+		int maxY = Math.max(6, screenHeight - HEADER_HEIGHT - 6);
+		state.x = Math.max(6, Math.min(maxX, state.x));
+		state.y = Math.max(6, Math.min(maxY, state.y));
 	}
 
-	public void render(GuiGraphicsExtractor g, Font font, int mouseX, int mouseY, ClickGuiModule guiModule, long tickCount) {
+	public void render(
+			GuiGraphicsExtractor g,
+			Font font,
+			int mouseX,
+			int mouseY,
+			ClickGuiModule guiModule,
+			float dt,
+			double timeSec,
+			float screenAlpha
+	) {
 		this.hoveredDescription = null;
 		int x = state.x;
 		int y = state.y;
+
 		int accent = guiModule.getAccentColor();
+		int highlight = guiModule.getHighlightColor();
 		int border = guiModule.getBorderColor();
 		int activeRow = guiModule.getActiveRowColor();
 
-		int totalHeight = HEADER_HEIGHT + (state.collapsed ? 0 : computeBodyHeight());
+		collapseAnim = GuiRenderUtils.approach(collapseAnim, state.collapsed ? 0.0f : 1.0f, 16.0f, dt);
 
-		// Compact outer frame + window background
-		g.fill(x, y, x + PANEL_WIDTH, y + totalHeight, BG_WINDOW);
-		g.outline(x - 1, y - 1, PANEL_WIDTH + 2, totalHeight + 2, border);
+		int fullBodyHeight = computeAnimatedBodyHeight(dt);
+		int visibleBodyHeight = Math.round(fullBodyHeight * collapseAnim);
+		int totalHeight = HEADER_HEIGHT + visibleBodyHeight;
 
-		// Header bar
+		// Soft multi-layer ambient shadow
+		GuiRenderUtils.drawShadow(g, x, y, PANEL_WIDTH, totalHeight, CORNER_RADIUS, screenAlpha);
+
+		// Frosted panel backing
+		GuiRenderUtils.fillRoundedRect(
+				g, x, y, PANEL_WIDTH, totalHeight, CORNER_RADIUS,
+				GuiRenderUtils.scaleAlpha(BG_WINDOW, screenAlpha)
+		);
+
+		// Gradient header
 		boolean headerHovered = isInRect(mouseX, mouseY, x, y, PANEL_WIDTH, HEADER_HEIGHT);
-		g.fill(x, y, x + PANEL_WIDTH, y + HEADER_HEIGHT, headerHovered ? BG_HEADER_HOVER : BG_HEADER);
-		g.fill(x, y + HEADER_HEIGHT - 1, x + PANEL_WIDTH, y + HEADER_HEIGHT, accent);
-
-		g.text(font, category.getDisplayName(), x + 5, y + 3, TEXT_PRIMARY, true);
-		String collapseIcon = state.collapsed ? "+" : "-";
-		g.text(font, collapseIcon, x + PANEL_WIDTH - font.width(collapseIcon) - 5, y + 3, accent, false);
-
-		if (state.collapsed) {
-			return;
+		int hTop = headerHovered ? GuiRenderUtils.lerpColor(BG_HEADER_TOP, accent, 0.14f) : BG_HEADER_TOP;
+		int hBot = headerHovered ? GuiRenderUtils.lerpColor(BG_HEADER_BOT, accent, 0.08f) : BG_HEADER_BOT;
+		if (visibleBodyHeight > 0) {
+			GuiRenderUtils.fillRoundedTopRect(g, x, y, PANEL_WIDTH, HEADER_HEIGHT, CORNER_RADIUS, GuiRenderUtils.scaleAlpha(hTop, screenAlpha));
+			g.fillGradient(x + 1, y + CORNER_RADIUS, x + PANEL_WIDTH - 1, y + HEADER_HEIGHT - 1,
+					GuiRenderUtils.scaleAlpha(hTop, screenAlpha),
+					GuiRenderUtils.scaleAlpha(hBot, screenAlpha));
+		} else {
+			GuiRenderUtils.fillRoundedRect(g, x, y, PANEL_WIDTH, HEADER_HEIGHT, CORNER_RADIUS, GuiRenderUtils.scaleAlpha(hTop, screenAlpha));
 		}
 
-		int curY = y + HEADER_HEIGHT;
-		for (Module module : modules) {
-			boolean modHovered = isInRect(mouseX, mouseY, x, curY, PANEL_WIDTH, MODULE_HEIGHT);
-			if (modHovered) {
-				hoveredDescription = module.getDescription();
-			}
+		// Subtle inner top specular rim
+		g.fill(x + CORNER_RADIUS, y + 1, x + PANEL_WIDTH - CORNER_RADIUS, y + 2, GuiRenderUtils.scaleAlpha(0x1CFFFFFF, screenAlpha));
 
-			int rowBg;
-			if (module.isEnabled()) {
-				rowBg = modHovered ? brighten(activeRow, 10) : activeRow;
-			} else {
-				rowBg = modHovered ? BG_ROW_HOVER : BG_ROW;
-			}
-			g.fill(x, curY, x + PANEL_WIDTH, curY + MODULE_HEIGHT, rowBg);
+		// Category icon + title + animated chevron
+		int iconX = x + 6;
+		int iconY = y + 5;
+		if (category == Category.SKYBLOCK) {
+			GuiRenderUtils.drawGemIcon(g, iconX, iconY,
+					GuiRenderUtils.scaleAlpha(accent, screenAlpha),
+					GuiRenderUtils.scaleAlpha(highlight, screenAlpha));
+		} else {
+			GuiRenderUtils.drawSlidersIcon(g, iconX, iconY,
+					GuiRenderUtils.scaleAlpha(accent, screenAlpha),
+					GuiRenderUtils.scaleAlpha(highlight, screenAlpha));
+		}
 
-			// Meteor-style left accent bar for active modules
-			if (module.isEnabled()) {
-				g.fill(x, curY, x + 2, curY + MODULE_HEIGHT, accent);
-			}
+		g.text(font, category.getDisplayName(), x + 17, y + 4, GuiRenderUtils.scaleAlpha(TEXT_PRIMARY, screenAlpha), true);
 
-			int nameColor = module.isEnabled() ? TEXT_PRIMARY : TEXT_SECONDARY;
-			g.text(font, module.getName(), x + 6, curY + 3, nameColor, false);
+		// Collapse pill & chevron
+		int chevColor = GuiRenderUtils.scaleAlpha(headerHovered ? highlight : accent, screenAlpha);
+		GuiRenderUtils.drawChevron(g, x + PANEL_WIDTH - 9, y + HEADER_HEIGHT / 2, collapseAnim, chevColor);
 
-			if (!module.getSettings().isEmpty()) {
-				String arrow = module.isExpanded() ? "v" : ">";
-				g.text(font, arrow, x + PANEL_WIDTH - font.width(arrow) - 5, curY + 3, module.isEnabled() ? accent : TEXT_MUTED, false);
-			}
+		// Flowing Jade aurora bar below header
+		if (visibleBodyHeight > 0) {
+			GuiRenderUtils.drawAuroraBar(
+					g, x + 1, y + HEADER_HEIGHT - 1, PANEL_WIDTH - 2, 1,
+					GuiRenderUtils.scaleAlpha(accent, screenAlpha * 0.85f),
+					GuiRenderUtils.scaleAlpha(highlight, screenAlpha),
+					timeSec + category.ordinal() * 0.45
+			);
+		}
 
-			g.fill(x, curY + MODULE_HEIGHT - 1, x + PANEL_WIDTH, curY + MODULE_HEIGHT, HAIRLINE);
-			curY += MODULE_HEIGHT;
+		// Body with smooth collapse scissor clipping
+		if (visibleBodyHeight > 1) {
+			g.enableScissor(x, y + HEADER_HEIGHT, x + PANEL_WIDTH, y + HEADER_HEIGHT + visibleBodyHeight);
+			int curY = y + HEADER_HEIGHT;
 
-			if (module.isExpanded() && !module.getSettings().isEmpty()) {
-				int drawerStartY = curY;
-				for (Setting<?> setting : module.getSettings()) {
-					int sh = getSettingHeight(setting);
-					boolean sHovered = isInRect(mouseX, mouseY, x, curY, PANEL_WIDTH, sh);
-					if (sHovered) {
-						hoveredDescription = setting.getDescription();
-					}
-					g.fill(x, curY, x + PANEL_WIDTH, curY + sh, BG_DRAWER);
-					renderSetting(g, font, setting, x, curY, sh, mouseX, mouseY, accent, border, tickCount);
-					curY += sh;
+			for (Module module : modules) {
+				boolean modHovered = isInRect(mouseX, mouseY, x, curY, PANEL_WIDTH, MODULE_HEIGHT);
+				if (modHovered && visibleBodyHeight > 4) {
+					hoveredDescription = module.getDescription();
 				}
-				g.fill(x, curY, x + PANEL_WIDTH, curY + DRAWER_PAD_BOTTOM, BG_DRAWER);
-				curY += DRAWER_PAD_BOTTOM;
-				g.fill(x + 2, drawerStartY, x + 3, curY - 1, withAlpha(accent, 0x77));
-				g.fill(x, curY - 1, x + PANEL_WIDTH, curY, HAIRLINE);
+
+				float eAnim = GuiRenderUtils.approach(enableAnims.getOrDefault(module, 0f), module.isEnabled() ? 1.0f : 0.0f, 15.0f, dt);
+				float hAnim = GuiRenderUtils.approach(hoverAnims.getOrDefault(module, 0f), modHovered ? 1.0f : 0.0f, 16.0f, dt);
+				enableAnims.put(module, eAnim);
+				hoverAnims.put(module, hAnim);
+
+				// Base row & hover blend
+				int baseRow = GuiRenderUtils.lerpColor(BG_ROW, BG_ROW_HOVER, hAnim);
+				g.fill(x + 1, curY, x + PANEL_WIDTH - 1, curY + MODULE_HEIGHT, GuiRenderUtils.scaleAlpha(baseRow, screenAlpha));
+
+				// Meteor-style sweeping Jade gradient fill on active module
+				if (eAnim > 0.01f) {
+					int sweepW = Math.max(1, Math.round((PANEL_WIDTH - 2) * GuiRenderUtils.easeOutCubic(eAnim)));
+					int leftCol = GuiRenderUtils.scaleAlpha(GuiRenderUtils.withAlpha(accent, 0x3D), screenAlpha * eAnim);
+					int rightCol = GuiRenderUtils.scaleAlpha(activeRow, screenAlpha * eAnim * 0.7f);
+					GuiRenderUtils.fillHorizontalGradient(g, x + 1, curY, sweepW, MODULE_HEIGHT, leftCol, rightCol);
+
+					// Expanding left Jade accent bar from vertical center
+					int barHalf = Math.max(1, Math.round((MODULE_HEIGHT / 2.0f) * eAnim));
+					int barCy = curY + MODULE_HEIGHT / 2;
+					g.fill(x + 1, barCy - barHalf, x + 3, barCy + barHalf, GuiRenderUtils.scaleAlpha(highlight, screenAlpha * eAnim));
+				}
+
+				// Status indicator dot + module name
+				int textCol = GuiRenderUtils.lerpColor(TEXT_SECONDARY, TEXT_PRIMARY, Math.max(eAnim, hAnim * 0.65f));
+				int dotCol = GuiRenderUtils.lerpColor(0xFF2B3D35, highlight, eAnim);
+				int dotY = curY + MODULE_HEIGHT / 2 - 1;
+				g.fill(x + 6, dotY, x + 8, dotY + 2, GuiRenderUtils.scaleAlpha(dotCol, screenAlpha));
+				if (eAnim > 0.25f) {
+					g.fill(x + 5, dotY - 1, x + 9, dotY + 3, GuiRenderUtils.scaleAlpha(accent, screenAlpha * eAnim * 0.35f));
+				}
+
+				g.text(font, module.getName(), x + 12, curY + 4, GuiRenderUtils.scaleAlpha(textCol, screenAlpha), eAnim > 0.5f);
+
+				if (!module.getSettings().isEmpty()) {
+					float expAnim = expandAnims.getOrDefault(module, 0f);
+					int arrowCol = GuiRenderUtils.lerpColor(TEXT_MUTED, highlight, Math.max(expAnim * 0.8f, hAnim));
+					GuiRenderUtils.drawChevron(g, x + PANEL_WIDTH - 9, curY + MODULE_HEIGHT / 2, expAnim,
+							GuiRenderUtils.scaleAlpha(arrowCol, screenAlpha));
+				}
+
+				g.fill(x + 2, curY + MODULE_HEIGHT - 1, x + PANEL_WIDTH - 2, curY + MODULE_HEIGHT,
+						GuiRenderUtils.scaleAlpha(0x1C2CC98E, screenAlpha));
+				curY += MODULE_HEIGHT;
+
+				// Animated settings drawer
+				float expAnim = expandAnims.getOrDefault(module, 0f);
+				if (expAnim > 0.01f && !module.getSettings().isEmpty()) {
+					int fullDrawerH = computeFullDrawerHeight(module);
+					int visibleDrawerH = Math.round(fullDrawerH * expAnim);
+					if (visibleDrawerH > 0) {
+						g.enableScissor(x + 1, curY, x + PANEL_WIDTH - 1, curY + visibleDrawerH);
+						int drawerStartY = curY;
+
+						// Recessed drawer background
+						g.fill(x + 1, curY, x + PANEL_WIDTH - 1, curY + fullDrawerH, GuiRenderUtils.scaleAlpha(BG_DRAWER, screenAlpha));
+						// Soft top inner shadow inside drawer
+						g.fillGradient(x + 1, curY, x + PANEL_WIDTH - 1, curY + 4,
+								GuiRenderUtils.scaleAlpha(0x40000000, screenAlpha), 0x00000000);
+
+						for (Setting<?> setting : module.getSettings()) {
+							int sh = getSettingHeight(setting);
+							boolean sHovered = isInRect(mouseX, mouseY, x, curY, PANEL_WIDTH, sh) && visibleBodyHeight > 4;
+							if (sHovered) {
+								hoveredDescription = setting.getDescription();
+							}
+							float shAnim = GuiRenderUtils.approach(settingHoverAnims.getOrDefault(setting, 0f), sHovered ? 1.0f : 0.0f, 16.0f, dt);
+							settingHoverAnims.put(setting, shAnim);
+
+							if (shAnim > 0.01f) {
+								g.fill(x + 3, curY, x + PANEL_WIDTH - 2, curY + sh,
+										GuiRenderUtils.scaleAlpha(0x142CC98E, screenAlpha * shAnim));
+							}
+
+							renderSetting(g, font, setting, x, curY, sh, shAnim, accent, highlight, border, dt, timeSec, screenAlpha);
+							curY += sh;
+						}
+
+						curY += DRAWER_PAD_BOTTOM;
+						// Jade vertical guide rail
+						g.fill(x + 3, drawerStartY + 1, x + 4, curY - 2,
+								GuiRenderUtils.scaleAlpha(accent, screenAlpha * 0.55f * expAnim));
+						g.fill(x + 2, curY - 1, x + PANEL_WIDTH - 2, curY,
+								GuiRenderUtils.scaleAlpha(0x222CC98E, screenAlpha));
+
+						g.disableScissor();
+						curY = drawerStartY + visibleDrawerH;
+					}
+				}
 			}
+			g.disableScissor();
 		}
+
+		// Crisp outer rounded frame border on top
+		int activeBorder = draggingPanel ? highlight : (headerHovered ? GuiRenderUtils.lerpColor(border, highlight, 0.4f) : border);
+		GuiRenderUtils.drawRoundedOutline(g, x, y, PANEL_WIDTH, totalHeight, CORNER_RADIUS,
+				GuiRenderUtils.scaleAlpha(activeBorder, screenAlpha));
 	}
 
 	private void renderSetting(
@@ -183,51 +321,75 @@ public class ClickGuiPanel {
 			int x,
 			int y,
 			int height,
-			int mouseX,
-			int mouseY,
+			float hoverAnim,
 			int accent,
+			int highlight,
 			int border,
-			long tickCount
+			float dt,
+			double timeSec,
+			float screenAlpha
 	) {
-		int left = x + 6;
-		int right = x + PANEL_WIDTH - 5;
+		int left = x + 7;
+		int right = x + PANEL_WIDTH - 6;
 		int innerW = right - left;
 
 		if (setting instanceof BooleanSetting boolSetting) {
-			g.text(font, boolSetting.getName(), left, y + 3, TEXT_PRIMARY, false);
-			int boxSize = 8;
-			int boxX = right - boxSize;
-			int boxY = y + 3;
-			boolean on = boolSetting.isEnabled();
-			g.fill(boxX, boxY, boxX + boxSize, boxY + boxSize, on ? withAlpha(accent, 0x44) : BG_FIELD);
-			g.outline(boxX, boxY, boxSize, boxSize, on ? accent : 0xFF2B3D35);
-			if (on) {
-				g.fill(boxX + 2, boxY + 2, boxX + boxSize - 2, boxY + boxSize - 2, accent);
-			}
+			float toggleAnim = GuiRenderUtils.approach(settingAnims.getOrDefault(setting, 0f), boolSetting.isEnabled() ? 1.0f : 0.0f, 18.0f, dt);
+			settingAnims.put(setting, toggleAnim);
+
+			int labelCol = GuiRenderUtils.lerpColor(TEXT_SECONDARY, TEXT_PRIMARY, Math.max(toggleAnim * 0.85f, hoverAnim * 0.6f));
+			g.text(font, boolSetting.getName(), left, y + 3, GuiRenderUtils.scaleAlpha(labelCol, screenAlpha), false);
+
+			// Smooth gliding rounded pill switch
+			int pillW = 18;
+			int pillH = 9;
+			int pillX = right - pillW;
+			int pillY = y + 3;
+			int pillBg = GuiRenderUtils.lerpColor(0xFF131D19, GuiRenderUtils.withAlpha(accent, 0x66), toggleAnim);
+			int pillBorder = GuiRenderUtils.lerpColor(0xFF283B33, highlight, Math.max(toggleAnim, hoverAnim * 0.4f));
+			GuiRenderUtils.fillRoundedRect(g, pillX, pillY, pillW, pillH, 2, GuiRenderUtils.scaleAlpha(pillBg, screenAlpha));
+			GuiRenderUtils.drawRoundedOutline(g, pillX, pillY, pillW, pillH, 2, GuiRenderUtils.scaleAlpha(pillBorder, screenAlpha));
+
+			int knobSize = 5;
+			int knobX = Math.round(pillX + 2 + (pillW - knobSize - 4) * toggleAnim);
+			int knobCol = GuiRenderUtils.lerpColor(0xFF647D72, 0xFFFFFFFF, toggleAnim);
+			GuiRenderUtils.fillRoundedRect(g, knobX, pillY + 2, knobSize, knobSize, 1, GuiRenderUtils.scaleAlpha(knobCol, screenAlpha));
 		} else if (setting instanceof IntSetting intSetting) {
+			float targetRatio = (float) intSetting.getNormalized();
+			float sliderAnim = GuiRenderUtils.approach(settingAnims.getOrDefault(setting, targetRatio), targetRatio, 20.0f, dt);
+			settingAnims.put(setting, sliderAnim);
+
 			String valueStr = formatIntValue(intSetting);
-			g.text(font, intSetting.getName(), left, y + 2, TEXT_PRIMARY, false);
-			g.text(font, valueStr, right - font.width(valueStr), y + 2, accent, false);
+			int labelCol = GuiRenderUtils.lerpColor(TEXT_SECONDARY, TEXT_PRIMARY, hoverAnim * 0.7f + (draggingSlider == intSetting ? 1.0f : 0.0f));
+			g.text(font, intSetting.getName(), left, y + 2, GuiRenderUtils.scaleAlpha(labelCol, screenAlpha), false);
+			g.text(font, valueStr, right - font.width(valueStr), y + 2, GuiRenderUtils.scaleAlpha(highlight, screenAlpha), false);
 
 			int trackY = y + 15;
-			int trackH = 2;
-			int fillW = (int) Math.round(innerW * intSetting.getNormalized());
-			g.fill(left, trackY, right, trackY + trackH, 0xFF1A2621);
-			if (fillW > 0) {
-				g.fill(left, trackY, left + fillW, trackY + trackH, accent);
+			int trackH = 3;
+			GuiRenderUtils.fillRoundedRect(g, left, trackY, innerW, trackH, 1, GuiRenderUtils.scaleAlpha(0xFF121E19, screenAlpha));
+
+			int fillW = Math.round(innerW * sliderAnim);
+			if (fillW > 1) {
+				GuiRenderUtils.fillHorizontalGradient(
+						g, left, trackY, fillW, trackH,
+						GuiRenderUtils.scaleAlpha(accent, screenAlpha),
+						GuiRenderUtils.scaleAlpha(highlight, screenAlpha)
+				);
 			}
 
-			int handleW = 4;
-			int handleH = 6;
+			boolean active = hoverAnim > 0.25f || draggingSlider == intSetting;
+			int handleW = active ? 6 : 4;
+			int handleH = active ? 7 : 6;
 			int handleX = Math.max(left, Math.min(right - handleW, left + fillW - handleW / 2));
-			int handleY = trackY - 2;
-			boolean sliderHover = isInRect(mouseX, mouseY, left - 2, y + 10, innerW + 4, 10) || draggingSlider == intSetting;
-			g.fill(handleX, handleY, handleX + handleW, handleY + handleH, sliderHover ? 0xFFFFFFFF : accent);
+			int handleY = trackY - (handleH - trackH) / 2;
+			int handleCol = draggingSlider == intSetting ? 0xFFFFFFFF : GuiRenderUtils.lerpColor(highlight, 0xFFFFFFFF, hoverAnim * 0.7f);
+			GuiRenderUtils.fillRoundedRect(g, handleX, handleY, handleW, handleH, 1, GuiRenderUtils.scaleAlpha(handleCol, screenAlpha));
 		} else if (setting instanceof StringSetting strSetting) {
 			String label = strSetting.getName();
-			g.text(font, label, left, y + 2, TEXT_PRIMARY, false);
+			boolean focused = focusedTextSetting == strSetting;
+			int labelCol = GuiRenderUtils.lerpColor(TEXT_SECONDARY, TEXT_PRIMARY, focused ? 1.0f : hoverAnim * 0.7f);
+			g.text(font, label, left, y + 2, GuiRenderUtils.scaleAlpha(labelCol, screenAlpha), false);
 
-			// Compact live preview aligned right on the same header line
 			String val = strSetting.getValue();
 			int labelEnd = left + font.width(label) + 6;
 			if (right > labelEnd + 16) {
@@ -236,18 +398,19 @@ public class ClickGuiPanel {
 						: TextUtils.parseFormattedComponent(val);
 				int previewW = font.width(preview);
 				int drawX = Math.max(labelEnd, right - previewW);
-				g.enableScissor(labelEnd, y + 1, right, y + 11);
-				g.text(font, preview, drawX, y + 2, val.isBlank() ? TEXT_MUTED : 0xFFFFFFFF, false);
+				g.enableScissor(labelEnd, y + 1, right, y + 12);
+				g.text(font, preview, drawX, y + 2, GuiRenderUtils.scaleAlpha(val.isBlank() ? TEXT_MUTED : 0xFFFFFFFF, screenAlpha), false);
 				g.disableScissor();
 			}
 
-			int boxY = y + 12;
+			int boxY = y + 13;
 			int boxH = 12;
-			boolean focused = focusedTextSetting == strSetting;
-			g.fill(left, boxY, right, boxY + boxH, focused ? 0xFF0A110E : BG_FIELD);
-			g.outline(left, boxY, innerW, boxH, focused ? accent : 0xFF1F3029);
+			int fieldBg = focused ? BG_FIELD_FOCUSED : BG_FIELD;
+			int fieldBorder = focused ? highlight : GuiRenderUtils.lerpColor(0xFF1B2E26, accent, hoverAnim * 0.5f);
+			GuiRenderUtils.fillRoundedRect(g, left, boxY, innerW, boxH, 2, GuiRenderUtils.scaleAlpha(fieldBg, screenAlpha));
+			GuiRenderUtils.drawRoundedOutline(g, left, boxY, innerW, boxH, 2, GuiRenderUtils.scaleAlpha(fieldBorder, screenAlpha));
 
-			int pad = 3;
+			int pad = 4;
 			int visibleWidth = innerW - pad * 2;
 			if (focused) {
 				cursorPos = Math.max(0, Math.min(val.length(), cursorPos));
@@ -258,30 +421,49 @@ public class ClickGuiPanel {
 			int startIdx = focused ? Math.min(textScrollOffset, val.length()) : 0;
 			String clipped = font.plainSubstrByWidth(val.substring(startIdx), visibleWidth);
 
-			g.enableScissor(left + 1, boxY + 1, right - 1, boxY + boxH - 1);
+			g.enableScissor(left + 2, boxY + 1, right - 2, boxY + boxH - 1);
 			if (focused && selectAll && !val.isEmpty()) {
 				int selW = Math.min(visibleWidth, font.width(clipped));
-				g.fill(left + pad, boxY + 1, left + pad + selW, boxY + boxH - 1, withAlpha(accent, 0x55));
+				g.fill(left + pad, boxY + 2, left + pad + selW, boxY + boxH - 2, GuiRenderUtils.scaleAlpha(accent, screenAlpha * 0.35f));
 			}
-			g.text(font, clipped, left + pad, boxY + 2, TEXT_PRIMARY, false);
+			g.text(font, clipped, left + pad, boxY + 2, GuiRenderUtils.scaleAlpha(TEXT_PRIMARY, screenAlpha), false);
 
-			if (focused && (tickCount / 10) % 2 == 0) {
-				String beforeCursor = val.substring(startIdx, Math.max(startIdx, cursorPos));
-				int caretX = left + pad + font.width(beforeCursor);
-				g.fill(caretX, boxY + 2, caretX + 1, boxY + boxH - 2, accent);
+			if (focused) {
+				float blink = (float) (0.5 + 0.5 * Math.sin(timeSec * 7.0));
+				if (blink > 0.25f) {
+					String beforeCursor = val.substring(startIdx, Math.max(startIdx, cursorPos));
+					int caretX = left + pad + font.width(beforeCursor);
+					g.fill(caretX, boxY + 2, caretX + 1, boxY + boxH - 2, GuiRenderUtils.scaleAlpha(highlight, screenAlpha * blink));
+				}
 			}
 			g.disableScissor();
 		} else if (setting instanceof ModeSetting modeSetting) {
-			g.text(font, modeSetting.getName(), left, y + 3, TEXT_PRIMARY, false);
+			int labelCol = GuiRenderUtils.lerpColor(TEXT_SECONDARY, TEXT_PRIMARY, hoverAnim * 0.7f);
+			g.text(font, modeSetting.getName(), left, y + 3, GuiRenderUtils.scaleAlpha(labelCol, screenAlpha), false);
+
 			String modeStr = modeSetting.getValue();
-			g.text(font, modeStr, right - font.width(modeStr), y + 3, accent, false);
+			int pillW = font.width(modeStr) + 8;
+			int pillH = 11;
+			int pillX = right - pillW;
+			int pillY = y + 2;
+			int pillBg = GuiRenderUtils.lerpColor(0x282CC98E, 0x4C2CC98E, hoverAnim);
+			int pillBorder = GuiRenderUtils.lerpColor(border, highlight, hoverAnim);
+			GuiRenderUtils.fillRoundedRect(g, pillX, pillY, pillW, pillH, 2, GuiRenderUtils.scaleAlpha(pillBg, screenAlpha));
+			GuiRenderUtils.drawRoundedOutline(g, pillX, pillY, pillW, pillH, 2, GuiRenderUtils.scaleAlpha(pillBorder, screenAlpha));
+			g.text(font, modeStr, pillX + 4, y + 3, GuiRenderUtils.scaleAlpha(highlight, screenAlpha), false);
 		} else if (setting instanceof ActionSetting actionSetting) {
 			int btnY = y + 1;
 			int btnH = height - 2;
-			boolean hovered = isInRect(mouseX, mouseY, left, btnY, innerW, btnH);
-			g.fill(left, btnY, right, btnY + btnH, hovered ? withAlpha(accent, 0x48) : withAlpha(accent, 0x22));
-			g.outline(left, btnY, innerW, btnH, hovered ? accent : border);
-			g.centeredText(font, actionSetting.getName(), left + innerW / 2, btnY + 3, TEXT_PRIMARY);
+			int leftCol = GuiRenderUtils.lerpColor(GuiRenderUtils.withAlpha(accent, 0x30), GuiRenderUtils.withAlpha(accent, 0x62), hoverAnim);
+			int rightCol = GuiRenderUtils.lerpColor(GuiRenderUtils.withAlpha(accent, 0x1A), GuiRenderUtils.withAlpha(highlight, 0x42), hoverAnim);
+			GuiRenderUtils.fillRoundedRect(g, left, btnY, innerW, btnH, 2, GuiRenderUtils.scaleAlpha(leftCol, screenAlpha));
+			GuiRenderUtils.fillHorizontalGradient(g, left + 1, btnY + 1, innerW - 2, btnH - 2,
+					GuiRenderUtils.scaleAlpha(leftCol, screenAlpha),
+					GuiRenderUtils.scaleAlpha(rightCol, screenAlpha));
+			GuiRenderUtils.drawRoundedOutline(g, left, btnY, innerW, btnH, 2,
+					GuiRenderUtils.scaleAlpha(GuiRenderUtils.lerpColor(border, highlight, hoverAnim), screenAlpha));
+			g.centeredText(font, actionSetting.getName(), left + innerW / 2, btnY + 3,
+					GuiRenderUtils.scaleAlpha(TEXT_PRIMARY, screenAlpha));
 		}
 	}
 
@@ -294,7 +476,7 @@ public class ClickGuiPanel {
 
 		if (isInRect(mx, my, x, y, PANEL_WIDTH, HEADER_HEIGHT)) {
 			clearFocus();
-			if (button == 1 || mx >= x + PANEL_WIDTH - 16) {
+			if (button == 1 || mx >= x + PANEL_WIDTH - 18) {
 				state.collapsed = !state.collapsed;
 				SeleniumClient.getConfigManager().save();
 				return true;
@@ -308,7 +490,7 @@ public class ClickGuiPanel {
 			return true;
 		}
 
-		if (state.collapsed) {
+		if (state.collapsed || collapseAnim < 0.35f) {
 			return false;
 		}
 
@@ -317,7 +499,7 @@ public class ClickGuiPanel {
 			if (isInRect(mx, my, x, curY, PANEL_WIDTH, MODULE_HEIGHT)) {
 				clearFocus();
 				boolean hasSettings = !module.getSettings().isEmpty();
-				boolean clickedArrow = hasSettings && mx >= x + PANEL_WIDTH - 14;
+				boolean clickedArrow = hasSettings && mx >= x + PANEL_WIDTH - 16;
 				if (button == 1 || clickedArrow || (!module.isToggleable() && button == 0)) {
 					if (hasSettings) {
 						module.toggleExpanded();
@@ -331,16 +513,20 @@ public class ClickGuiPanel {
 			}
 			curY += MODULE_HEIGHT;
 
-			if (module.isExpanded() && !module.getSettings().isEmpty()) {
-				for (Setting<?> setting : module.getSettings()) {
-					int sh = getSettingHeight(setting);
-					if (isInRect(mx, my, x, curY, PANEL_WIDTH, sh)) {
-						handleSettingClick(setting, event, x, curY, sh, font);
-						return true;
+			float expAnim = expandAnims.getOrDefault(module, module.isExpanded() ? 1.0f : 0.0f);
+			if (expAnim > 0.35f && !module.getSettings().isEmpty()) {
+				int drawerStart = curY;
+				if (module.isExpanded()) {
+					for (Setting<?> setting : module.getSettings()) {
+						int sh = getSettingHeight(setting);
+						if (isInRect(mx, my, x, curY, PANEL_WIDTH, sh)) {
+							handleSettingClick(setting, event, x, curY, sh, font);
+							return true;
+						}
+						curY += sh;
 					}
-					curY += sh;
 				}
-				curY += DRAWER_PAD_BOTTOM;
+				curY = drawerStart + Math.round(computeFullDrawerHeight(module) * expAnim);
 			}
 		}
 
@@ -351,8 +537,8 @@ public class ClickGuiPanel {
 		double mx = event.x();
 		double my = event.y();
 		int button = event.button();
-		int left = x + 6;
-		int right = x + PANEL_WIDTH - 5;
+		int left = x + 7;
+		int right = x + PANEL_WIDTH - 6;
 		int innerW = right - left;
 
 		if (!(setting instanceof StringSetting)) {
@@ -368,14 +554,14 @@ public class ClickGuiPanel {
 			draggingSliderWidth = Math.max(1, innerW);
 			intSetting.setFromNormalized((mx - left) / (double) draggingSliderWidth);
 		} else if (setting instanceof StringSetting strSetting && button == 0) {
-			int boxY = y + 12;
+			int boxY = y + 13;
 			int boxH = 12;
 			if (isInRect(mx, my, left, boxY, innerW, boxH)) {
 				focusedTextSetting = strSetting;
 				selectAll = false;
 				String val = strSetting.getValue();
 				int startIdx = Math.min(textScrollOffset, val.length());
-				int relX = Math.max(0, (int) mx - (left + 3));
+				int relX = Math.max(0, (int) mx - (left + 4));
 				String before = font.plainSubstrByWidth(val.substring(startIdx), relX);
 				cursorPos = Math.min(val.length(), startIdx + before.length());
 			} else {
@@ -394,14 +580,16 @@ public class ClickGuiPanel {
 	}
 
 	public boolean mouseScrolled(double mx, double my, double scrollY, boolean shiftDown) {
-		if (state.collapsed) {
+		if (state.collapsed || collapseAnim < 0.5f) {
 			return false;
 		}
 		int x = state.x;
 		int curY = state.y + HEADER_HEIGHT;
 		for (Module module : modules) {
 			curY += MODULE_HEIGHT;
-			if (module.isExpanded() && !module.getSettings().isEmpty()) {
+			float expAnim = expandAnims.getOrDefault(module, module.isExpanded() ? 1.0f : 0.0f);
+			if (module.isExpanded() && expAnim > 0.5f && !module.getSettings().isEmpty()) {
+				int drawerStart = curY;
 				for (Setting<?> setting : module.getSettings()) {
 					int sh = getSettingHeight(setting);
 					if (setting instanceof IntSetting intSetting && isInRect(mx, my, x, curY, PANEL_WIDTH, sh)) {
@@ -413,7 +601,7 @@ public class ClickGuiPanel {
 					}
 					curY += sh;
 				}
-				curY += DRAWER_PAD_BOTTOM;
+				curY = drawerStart + Math.round(computeFullDrawerHeight(module) * expAnim);
 			}
 		}
 		return false;
@@ -576,18 +764,32 @@ public class ClickGuiPanel {
 		}
 	}
 
-	private int computeBodyHeight() {
+	private int computeAnimatedBodyHeight(float dt) {
 		int h = 0;
 		for (Module module : modules) {
 			h += MODULE_HEIGHT;
-			if (module.isExpanded() && !module.getSettings().isEmpty()) {
-				for (Setting<?> setting : module.getSettings()) {
-					h += getSettingHeight(setting);
+			if (!module.getSettings().isEmpty()) {
+				float expAnim = GuiRenderUtils.approach(
+						expandAnims.getOrDefault(module, module.isExpanded() ? 1.0f : 0.0f),
+						module.isExpanded() ? 1.0f : 0.0f,
+						16.0f,
+						dt
+				);
+				expandAnims.put(module, expAnim);
+				if (expAnim > 0.01f) {
+					h += Math.round(computeFullDrawerHeight(module) * expAnim);
 				}
-				h += DRAWER_PAD_BOTTOM;
 			}
 		}
-		return h;
+		return h + BODY_PAD_BOTTOM;
+	}
+
+	private int computeFullDrawerHeight(Module module) {
+		int h = 0;
+		for (Setting<?> setting : module.getSettings()) {
+			h += getSettingHeight(setting);
+		}
+		return h + DRAWER_PAD_BOTTOM;
 	}
 
 	private int getSettingHeight(Setting<?> setting) {
@@ -596,7 +798,7 @@ public class ClickGuiPanel {
 		if (setting instanceof StringSetting) return STRING_HEIGHT;
 		if (setting instanceof ModeSetting) return MODE_HEIGHT;
 		if (setting instanceof ActionSetting) return ACTION_HEIGHT;
-		return 14;
+		return 15;
 	}
 
 	private static String formatIntValue(IntSetting setting) {
@@ -609,17 +811,5 @@ public class ClickGuiPanel {
 
 	private static boolean isInRect(double mx, double my, int x, int y, int w, int h) {
 		return mx >= x && mx < x + w && my >= y && my < y + h;
-	}
-
-	private static int withAlpha(int argb, int alphaByte) {
-		return (argb & 0x00FFFFFF) | ((alphaByte & 0xFF) << 24);
-	}
-
-	private static int brighten(int argb, int delta) {
-		int a = (argb >>> 24) & 0xFF;
-		int r = Math.min(255, ((argb >>> 16) & 0xFF) + delta);
-		int g = Math.min(255, ((argb >>> 8) & 0xFF) + delta);
-		int b = Math.min(255, (argb & 0xFF) + delta);
-		return (a << 24) | (r << 16) | (g << 8) | b;
 	}
 }
