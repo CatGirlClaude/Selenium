@@ -36,9 +36,9 @@ public class ConfigManager {
 	}
 
 	public void resetPanelLayouts() {
-		int startX = 28;
-		int startY = 44;
-		int spacing = 224;
+		int startX = 14;
+		int startY = 14;
+		int spacing = 176;
 		int index = 0;
 		for (Category category : Category.values()) {
 			panelStates.put(category, new PanelState(startX + index * spacing, startY, false));

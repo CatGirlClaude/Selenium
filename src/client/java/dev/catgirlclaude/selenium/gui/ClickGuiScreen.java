@@ -15,7 +15,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /**
- * Main ClickGUI screen for Selenium.
+ * Compact Jade-themed ClickGUI screen for Selenium.
  */
 public class ClickGuiScreen extends Screen {
 	private final List<ClickGuiPanel> panels = new ArrayList<>();
@@ -61,35 +61,30 @@ public class ClickGuiScreen extends Screen {
 		if (guiModule.isBackgroundBlur()) {
 			this.extractBlurredBackground(g);
 		}
-		g.fill(0, 0, this.width, this.height, 0x68090B12);
+		g.fill(0, 0, this.width, this.height, 0x58060A08);
 	}
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
 		super.extractRenderState(g, mouseX, mouseY, partialTick);
 
-		int accent = SeleniumClient.getModuleManager().getClickGuiModule().getAccentColor();
+		ClickGuiModule guiModule = SeleniumClient.getModuleManager().getClickGuiModule();
+		int accent = guiModule.getAccentColor();
 
-		// Top bar
-		g.fill(0, 0, this.width, 22, 0xE00D1018);
-		g.fill(0, 21, this.width, 22, accent);
-		g.text(this.font, "SELENIUM", 10, 7, accent, true);
-		g.text(this.font, "Hypixel SkyBlock 26.2", 14 + this.font.width("SELENIUM"), 7, 0xFF9CA3AF, false);
-
-		String hint = "Drag headers | LClick: Toggle | RClick: Expand | ESC: Close";
-		int hintW = this.font.width(hint);
-		if (this.width > hintW + 180) {
-			g.text(this.font, hint, this.width - hintW - 10, 7, 0xFF6B7280, false);
-		}
-
-		// Render panels in list order (top-most is last)
 		String hoveredDesc = null;
 		for (ClickGuiPanel panel : panels) {
-			panel.render(g, this.font, mouseX, mouseY, accent, tickCount);
+			panel.render(g, this.font, mouseX, mouseY, guiModule, tickCount);
 			if (panel.getHoveredDescription() != null) {
 				hoveredDesc = panel.getHoveredDescription();
 			}
 		}
+
+		// Subtle compact footer watermark in bottom-left
+		String brand = "Selenium";
+		String controls = "  LMB Toggle | RMB Settings | Scroll Adjust";
+		int footerY = this.height - 13;
+		g.text(this.font, brand, 6, footerY, accent, true);
+		g.text(this.font, controls, 6 + this.font.width(brand), footerY, 0xFF60786D, false);
 
 		if (hoveredDesc != null && !hoveredDesc.isEmpty()) {
 			g.setTooltipForNextFrame(this.font, Component.literal(hoveredDesc), mouseX, mouseY);
@@ -98,28 +93,35 @@ public class ClickGuiScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		// Iterate front-to-back (end of list is top-most)
 		for (int i = panels.size() - 1; i >= 0; i--) {
 			ClickGuiPanel panel = panels.get(i);
 			if (panel.mouseClicked(event, this.font)) {
-				// Clear focus on other panels
 				for (ClickGuiPanel other : panels) {
 					if (other != panel) {
 						other.clearFocus();
 					}
 				}
-				// Bring clicked panel to front
 				panels.remove(i);
 				panels.add(panel);
 				return true;
 			}
 		}
 
-		// Clicked empty background -> unfocus any text input
 		for (ClickGuiPanel panel : panels) {
 			panel.clearFocus();
 		}
 		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		boolean shiftDown = this.minecraft != null && this.minecraft.hasShiftDown();
+		for (int i = panels.size() - 1; i >= 0; i--) {
+			if (panels.get(i).mouseScrolled(mouseX, mouseY, scrollY, shiftDown)) {
+				return true;
+			}
+		}
+		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
 	@Override

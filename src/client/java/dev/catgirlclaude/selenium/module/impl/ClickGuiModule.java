@@ -21,7 +21,7 @@ public class ClickGuiModule extends Module {
 		super(
 				"clickgui",
 				"ClickGUI",
-				"Customize ClickGUI appearance, accent theme, and panel layout.",
+				"Customize ClickGUI appearance, Jade palette variant, and layout.",
 				Category.CLIENT,
 				true,
 				true,
@@ -30,23 +30,23 @@ public class ClickGuiModule extends Module {
 
 		this.theme = addSetting(new ModeSetting(
 				"theme",
-				"Accent Theme",
-				"Accent color palette used throughout the ClickGUI.",
-				"Selenium Cyan",
-				List.of("Selenium Cyan", "Sakura Pink", "Amethyst", "Emerald", "Amber")
+				"Theme",
+				"Color palette used by the ClickGUI.",
+				"Jade",
+				List.of("Jade", "Deep Jade", "Mint Jade", "Emerald")
 		));
 
 		this.backgroundBlur = addSetting(new BooleanSetting(
 				"background_blur",
-				"Background Blur",
-				"Applies Minecraft's background blur behind the ClickGUI.",
+				"Blur",
+				"Applies subtle background blur behind the ClickGUI.",
 				true
 		));
 
 		addSetting(new ActionSetting(
 				"reset_layout",
-				"Reset Panel Layout",
-				"Resets ClickGUI panel positions back to default coordinates.",
+				"Reset Layout",
+				"Resets ClickGUI panel positions to default compact coordinates.",
 				() -> {
 					if (Minecraft.getInstance().gui.screen() instanceof ClickGuiScreen screen) {
 						screen.resetPanelPositions();
@@ -59,11 +59,28 @@ public class ClickGuiModule extends Module {
 
 	public int getAccentColor() {
 		return switch (theme.getValue()) {
-			case "Sakura Pink" -> 0xFFF472B6;
-			case "Amethyst" -> 0xFFA855F7;
+			case "Deep Jade" -> 0xFF1FA876;
+			case "Mint Jade" -> 0xFF4ADEA8;
 			case "Emerald" -> 0xFF34D399;
-			case "Amber" -> 0xFFFBBF24;
-			default -> 0xFF38BDF8;
+			default -> 0xFF2CC98E;
+		};
+	}
+
+	public int getBorderColor() {
+		return switch (theme.getValue()) {
+			case "Deep Jade" -> 0xCC166549;
+			case "Mint Jade" -> 0xCC2C8B69;
+			case "Emerald" -> 0xCC1D7A57;
+			default -> 0xCC1E6F52;
+		};
+	}
+
+	public int getActiveRowColor() {
+		return switch (theme.getValue()) {
+			case "Deep Jade" -> 0xFF10241C;
+			case "Mint Jade" -> 0xFF163027;
+			case "Emerald" -> 0xFF122920;
+			default -> 0xFF132A22;
 		};
 	}
 
